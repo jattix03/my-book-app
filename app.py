@@ -46,8 +46,76 @@ HTML_PAGE = """
     #reader { width: 100%; margin-top: 12px; border-radius: 10px; overflow: hidden; }
     .book-item { padding: 10px 0; border-bottom: 1px solid #eee; }
     .book-item:last-child { border-bottom: none; }
-    .pending { font-size: 12px; color: #d97706; font-weight: 600; }
+    .pending { font-size: 11px; color: #d97706; font-weight: 600; margin-left: 4px; }
     .msg { margin-top: 10px; font-weight: 600; font-size: 14px; }
+
+    /* Compact A-Z Collapsible Accordion Layout */
+    .az-group {
+      border: 1px solid #e5e5ea;
+      border-radius: 10px;
+      margin-bottom: 8px;
+      background: #ffffff;
+      overflow: hidden;
+    }
+    .az-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 14px;
+      background: #f9f9fb;
+      font-weight: 600;
+      font-size: 15px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .az-header:active { background: #efeff4; }
+    .az-chevron {
+      display: inline-block;
+      margin-right: 8px;
+      font-size: 11px;
+      color: #6e6e73;
+      transition: transform 0.15s ease;
+    }
+    .az-group.open .az-chevron { transform: rotate(90deg); }
+    .az-badge {
+      background: #e5e5ea;
+      color: #1d1d1f;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .az-list {
+      display: none;
+      padding: 2px 12px;
+    }
+    .az-group.open .az-list { display: block; }
+    .book-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 0;
+      border-bottom: 1px solid #f2f2f7;
+      font-size: 14px;
+    }
+    .book-row:last-child { border-bottom: none; }
+    .book-main {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .book-title { font-weight: 600; color: #1d1d1f; }
+    .book-author { color: #6e6e73; font-size: 13px; }
+    .book-status {
+      flex-shrink: 0;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: #f2f2f7;
+      color: #48484a;
+    }
   </style>
 </head>
 <body>
@@ -85,10 +153,10 @@ HTML_PAGE = """
     <div id="addMessage" class="msg"></div>
   </div>
 
-  <!-- FULL LIST -->
+  <!-- FULL LIST (COLLAPSIBLE A-Z) -->
   <div class="card">
     <strong>📖 All My Books (<span id="bookCount">0</span>)</strong>
-    <div id="allBooksList" style="margin-top: 8px;"></div>
+    <div id="allBooksList" style="margin-top: 10px;"></div>
   </div>
 
   <script>
@@ -99,6 +167,15 @@ HTML_PAGE = """
     let books = JSON.parse(localStorage.getItem('my_books') || '[]');
     let queue = JSON.parse(localStorage.getItem('sync_queue') || '[]');
     let html5QrCode = null;
+    const openLetters = new Set();
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
 
     function updateConnectionUI() {
       const badge = document.getElementById('statusBadge');
@@ -187,7 +264,9 @@ HTML_PAGE = """
 
         if (bookData) {
           const title = bookData.title || '';
-          const author = (bookData.authors && bookData.authors.length > 0) ? bookData.authors[0].name : 'Unknown Author';
+          const author = (bookData.authors && bookData.authors.length > 0)
+            ? bookData.authors.map(a => a.name).join(', ')
+            : 'Unknown Author';
           document.getElementById('titleInput').value = title;
           document.getElementById('authorInput').value = author;
           status.textContent = `✨ Found "${title}" by ${author}! Tap "Save Book" below to add it.`;
@@ -266,21 +345,33 @@ HTML_PAGE = """
       }
     }
 
+    function toggleLetter(letter) {
+      if (openLetters.has(letter)) {
+        openLetters.delete(letter);
+      } else {
+        openLetters.add(letter);
+      }
+      renderBooks();
+    }
+
     function renderBooks() {
       const query = document.getElementById('searchInput').value.trim().toLowerCase();
       const searchDiv = document.getElementById('searchResults');
       const allDiv = document.getElementById('allBooksList');
       document.getElementById('bookCount').textContent = books.length;
 
+      const filtered = query
+        ? books.filter(b =>
+            (b.Title || '').toLowerCase().includes(query) ||
+            (b.Author || '').toLowerCase().includes(query) ||
+            String(b.ISBN || '').toLowerCase().includes(query)
+          )
+        : books;
+
       if (query) {
-        const matches = books.filter(b =>
-          b.Title.toLowerCase().includes(query) ||
-          b.Author.toLowerCase().includes(query) ||
-          String(b.ISBN || '').includes(query)
-        );
-        if (matches.length > 0) {
-          searchDiv.innerHTML = `<div style="color:#059669;font-weight:600;">✅ Yes! Found ${matches.length}:</div>` +
-            matches.map(b => `<div class="book-item"><strong>${b.Title}</strong> — ${b.Author} (${b.Status})</div>`).join('');
+        if (filtered.length > 0) {
+          searchDiv.innerHTML = `<div style="color:#059669;font-weight:600;">✅ Yes! Found ${filtered.length}:</div>` +
+            filtered.map(b => `<div class="book-item"><strong>${escapeHtml(b.Title)}</strong> — ${escapeHtml(b.Author)} (${escapeHtml(b.Status)})</div>`).join('');
         } else {
           searchDiv.innerHTML = `<div style="color:#dc2626;font-weight:600;">❌ Not in your library yet.</div>`;
         }
@@ -288,15 +379,53 @@ HTML_PAGE = """
         searchDiv.innerHTML = '';
       }
 
-      allDiv.innerHTML = books.length === 0
-        ? '<p style="color:#6e6e73;">No books saved yet.</p>'
-        : books.map(b => `
-            <div class="book-item">
-              <strong>${b.Title}</strong><br/>
-              <span style="color:#6e6e73;font-size:14px;">${b.Author} • ${b.Status}${b.ISBN ? ' • ISBN: ' + b.ISBN : ''}</span>
-              ${b.pending ? '<span class="pending"> • Waiting to sync</span>' : ''}
+      if (filtered.length === 0) {
+        allDiv.innerHTML = query
+          ? '<p style="color:#6e6e73;font-size:14px;">No matching books.</p>'
+          : '<p style="color:#6e6e73;font-size:14px;">No books saved yet.</p>';
+        return;
+      }
+
+      // Group books alphabetically by first character of Title
+      const groups = {};
+      filtered.forEach(b => {
+        const firstChar = (b.Title || '').trim().charAt(0).toUpperCase();
+        const letter = /[A-Z]/.test(firstChar) ? firstChar : '#';
+        if (!groups[letter]) groups[letter] = [];
+        groups[letter].push(b);
+      });
+
+      const letters = Object.keys(groups).sort((a, b) => {
+        if (a === '#') return -1;
+        if (b === '#') return 1;
+        return a.localeCompare(b);
+      });
+
+      allDiv.innerHTML = letters.map(letter => {
+        const items = groups[letter];
+        const isOpen = query.length > 0 || openLetters.has(letter);
+
+        const rowsHtml = items.map(b => `
+          <div class="book-row">
+            <div class="book-main">
+              <span class="book-title">${escapeHtml(b.Title)}</span>
+              <span class="book-author"> — ${escapeHtml(b.Author || 'Unknown')}</span>
+              ${b.pending ? '<span class="pending">• Syncing</span>' : ''}
             </div>
-          `).join('');
+            <span class="book-status">${escapeHtml(b.Status || 'Physical')}</span>
+          </div>
+        `).join('');
+
+        return `
+          <div class="az-group ${isOpen ? 'open' : ''}">
+            <div class="az-header" onclick="toggleLetter('${letter}')">
+              <span><span class="az-chevron">▶</span>${letter}</span>
+              <span class="az-badge">${items.length}</span>
+            </div>
+            <div class="az-list">${rowsHtml}</div>
+          </div>
+        `;
+      }).join('');
     }
 
     renderBooks();
@@ -307,13 +436,21 @@ HTML_PAGE = """
 """
 
 SW_JS = """
-const CACHE_NAME = 'book-app-v2';
+const CACHE_NAME = 'book-app-v3';
 const ASSETS = [
   '/',
   'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js'
 ];
 self.addEventListener('install', e => {
+  self.skipWaiting();
   e.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS)));
+});
+self.addEventListener('activate', e => {
+  e.waitUntil(
+    caches.keys().then(keys =>
+      Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))
+    )
+  );
 });
 self.addEventListener('fetch', e => {
   if (e.request.method === 'GET' && !e.request.url.includes('openlibrary.org')) {
