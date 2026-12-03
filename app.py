@@ -90,16 +90,23 @@ HTML_PAGE = """
       padding: 2px 12px;
     }
     .az-group.open .az-list { display: block; }
+
+    /* Tap-to-Expand Book Row & Details Drawer */
+    .book-entry {
+      border-bottom: 1px solid #f2f2f7;
+    }
+    .book-entry:last-child { border-bottom: none; }
     .book-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      padding: 8px 0;
-      border-bottom: 1px solid #f2f2f7;
+      padding: 10px 0;
       font-size: 14px;
+      cursor: pointer;
+      user-select: none;
     }
-    .book-row:last-child { border-bottom: none; }
+    .book-row:active { opacity: 0.7; }
     .book-main {
       overflow: hidden;
       text-overflow: ellipsis;
@@ -115,6 +122,28 @@ HTML_PAGE = """
       border-radius: 6px;
       background: #f2f2f7;
       color: #48484a;
+    }
+    .book-details {
+      display: none;
+      background: #f9f9fb;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #1d1d1f;
+      border: 1px solid #efeff4;
+    }
+    .book-entry.expanded .book-details { display: block; }
+    .book-entry.expanded .book-main {
+      white-space: normal;
+      overflow: visible;
+    }
+    .detail-label {
+      font-weight: 600;
+      color: #6e6e73;
+      display: inline-block;
+      min-width: 62px;
     }
   </style>
 </head>
@@ -156,6 +185,7 @@ HTML_PAGE = """
   <!-- FULL LIST (COLLAPSIBLE A-Z) -->
   <div class="card">
     <strong>📖 All My Books (<span id="bookCount">0</span>)</strong>
+    <div style="font-size: 12px; color: #6e6e73; margin-top: 2px;">Tap a letter to browse • Tap a book for full details</div>
     <div id="allBooksList" style="margin-top: 10px;"></div>
   </div>
 
@@ -168,6 +198,7 @@ HTML_PAGE = """
     let queue = JSON.parse(localStorage.getItem('sync_queue') || '[]');
     let html5QrCode = null;
     const openLetters = new Set();
+    const expandedBooks = new Set();
 
     function escapeHtml(str) {
       return String(str ?? '')
@@ -175,6 +206,10 @@ HTML_PAGE = """
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
+    }
+
+    function getBookKey(b) {
+      return `${(b.Title || '').trim()}::${(b.Author || '').trim()}::${String(b.ISBN || '').trim()}`;
     }
 
     function updateConnectionUI() {
@@ -354,6 +389,15 @@ HTML_PAGE = """
       renderBooks();
     }
 
+    function toggleBookDetails(key) {
+      if (expandedBooks.has(key)) {
+        expandedBooks.delete(key);
+      } else {
+        expandedBooks.add(key);
+      }
+      renderBooks();
+    }
+
     function renderBooks() {
       const query = document.getElementById('searchInput').value.trim().toLowerCase();
       const searchDiv = document.getElementById('searchResults');
@@ -371,7 +415,12 @@ HTML_PAGE = """
       if (query) {
         if (filtered.length > 0) {
           searchDiv.innerHTML = `<div style="color:#059669;font-weight:600;">✅ Yes! Found ${filtered.length}:</div>` +
-            filtered.map(b => `<div class="book-item"><strong>${escapeHtml(b.Title)}</strong> — ${escapeHtml(b.Author)} (${escapeHtml(b.Status)})</div>`).join('');
+            filtered.map(b => `
+              <div class="book-item">
+                <strong>${escapeHtml(b.Title)}</strong><br/>
+                <span style="color:#6e6e73;font-size:13px;">${escapeHtml(b.Author)} • ${escapeHtml(b.Status)}${b.ISBN ? ' • ISBN: ' + escapeHtml(b.ISBN) : ''}</span>
+              </div>
+            `).join('');
         } else {
           searchDiv.innerHTML = `<div style="color:#dc2626;font-weight:600;">❌ Not in your library yet.</div>`;
         }
@@ -405,16 +454,33 @@ HTML_PAGE = """
         const items = groups[letter];
         const isOpen = query.length > 0 || openLetters.has(letter);
 
-        const rowsHtml = items.map(b => `
-          <div class="book-row">
-            <div class="book-main">
-              <span class="book-title">${escapeHtml(b.Title)}</span>
-              <span class="book-author"> — ${escapeHtml(b.Author || 'Unknown')}</span>
-              ${b.pending ? '<span class="pending">• Syncing</span>' : ''}
+        const rowsHtml = items.map(b => {
+          const bookKey = getBookKey(b);
+          const encodedKey = encodeURIComponent(bookKey);
+          const isExpanded = expandedBooks.has(bookKey);
+          const isbnDisplay = String(b.ISBN || '').trim() ? escapeHtml(b.ISBN) : 'Not recorded';
+          const syncDisplay = b.pending ? '⏳ Waiting to sync' : '✅ Synced with Google Sheets';
+
+          return `
+            <div class="book-entry ${isExpanded ? 'expanded' : ''}">
+              <div class="book-row" onclick="toggleBookDetails(decodeURIComponent('${encodedKey}'))">
+                <div class="book-main">
+                  <span class="book-title">${escapeHtml(b.Title)}</span>
+                  <span class="book-author"> — ${escapeHtml(b.Author || 'Unknown')}</span>
+                  ${b.pending ? '<span class="pending">• Syncing</span>' : ''}
+                </div>
+                <span class="book-status">${escapeHtml(b.Status || 'Physical')}</span>
+              </div>
+              <div class="book-details">
+                <div><span class="detail-label">Title:</span> ${escapeHtml(b.Title)}</div>
+                <div><span class="detail-label">Author:</span> ${escapeHtml(b.Author || 'Unknown')}</div>
+                <div><span class="detail-label">Format:</span> ${escapeHtml(b.Status || 'Physical')}</div>
+                <div><span class="detail-label">ISBN:</span> ${isbnDisplay}</div>
+                <div><span class="detail-label">Sync:</span> ${syncDisplay}</div>
+              </div>
             </div>
-            <span class="book-status">${escapeHtml(b.Status || 'Physical')}</span>
-          </div>
-        `).join('');
+          `;
+        }).join('');
 
         return `
           <div class="az-group ${isOpen ? 'open' : ''}">
@@ -436,7 +502,7 @@ HTML_PAGE = """
 """
 
 SW_JS = """
-const CACHE_NAME = 'book-app-v3';
+const CACHE_NAME = 'book-app-v4';
 const ASSETS = [
   '/',
   'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js'
